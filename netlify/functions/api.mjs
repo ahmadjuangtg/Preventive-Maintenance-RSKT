@@ -7,6 +7,15 @@ const DEFAULT_DB = {
   draft: null,
   history: [],
   customTemplate: null,
+  masterData: [],
+  reviewQueue: [],
+  botSettings: {
+    telegramBotToken: '',
+    geminiApiKey: '',
+    webhookUrl: '',
+    webhookActive: false,
+    updatedAt: null,
+  },
   updatedAt: null,
 };
 
@@ -32,6 +41,18 @@ async function readDb(store) {
       customTemplate: Array.isArray(data.customTemplate)
         ? data.customTemplate
         : null,
+      masterData: Array.isArray(data.masterData) ? data.masterData : [],
+      reviewQueue: Array.isArray(data.reviewQueue) ? data.reviewQueue : [],
+      botSettings:
+        data.botSettings && typeof data.botSettings === 'object'
+          ? {
+              telegramBotToken: data.botSettings.telegramBotToken || '',
+              geminiApiKey: data.botSettings.geminiApiKey || '',
+              webhookUrl: data.botSettings.webhookUrl || '',
+              webhookActive: Boolean(data.botSettings.webhookActive),
+              updatedAt: data.botSettings.updatedAt ?? null,
+            }
+          : { ...DEFAULT_DB.botSettings },
       updatedAt: data.updatedAt ?? null,
     };
   } catch {
@@ -104,6 +125,312 @@ export default async (req) => {
       db.updatedAt = new Date().toISOString();
       await store.setJSON(DB_KEY, db);
       return jsonResponse({ ok: true, updatedAt: db.updatedAt }, 200);
+    }
+
+    if (method === 'POST' && urlPath === '/api/master-data') {
+      const body = await req.json().catch(() => ({}));
+      const db = await readDb(store);
+      db.masterData = Array.isArray(body?.masterData) ? body.masterData : [];
+      db.updatedAt = new Date().toISOString();
+      await store.setJSON(DB_KEY, db);
+      return jsonResponse(
+        { ok: true, masterData: db.masterData, updatedAt: db.updatedAt },
+        200
+      );
+    }
+
+    if (method === 'POST' && urlPath === '/api/bot-settings') {
+      const body = await req.json().catch(() => ({}));
+      const db = await readDb(store);
+      const token = String(body?.telegramBotToken ?? db.botSettings?.telegramBotToken ?? '').trim();
+      const geminiKey = String(body?.geminiApiKey ?? db.botSettings?.geminiApiKey ?? '').trim();
+      const webhookUrl = `${url.origin}/api/telegram-webhook`;
+      let webhookActive = Boolean(db.botSettings?.webhookActive);
+      let webhookError = null;
+
+      if (body?.activateWebhook && token) {
+        try {
+          const tgRes = await fetch(
+            `https://api.telegram.org/bot${token}/setWebhook`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ url: webhookUrl }),
+            }
+          );
+          const tgJson = await tgRes.json().catch(() => ({}));
+          if (tgJson.ok) {
+            webhookActive = true;
+          } else {
+            webhookActive = false;
+            webhookError = tgJson.description || 'Gagal mengaktifkan webhook Telegram';
+          }
+        } catch (err) {
+          webhookActive = false;
+          webhookError = err instanceof Error ? err.message : 'Network error';
+        }
+      }
+
+      db.botSettings = {
+        telegramBotToken: token,
+        geminiApiKey: geminiKey,
+        webhookUrl,
+        webhookActive,
+        updatedAt: new Date().toISOString(),
+      };
+      db.updatedAt = db.botSettings.updatedAt;
+      await store.setJSON(DB_KEY, db);
+      return jsonResponse(
+        {
+          ok: !webhookError,
+          botSettings: db.botSettings,
+          webhookError,
+        },
+        webhookError ? 400 : 200
+      );
+    }
+
+    if (method === 'DELETE' && urlPath.startsWith('/api/review-queue/')) {
+      const id = decodeURIComponent(urlPath.replace('/api/review-queue/', ''));
+      const db = await readDb(store);
+      db.reviewQueue = db.reviewQueue.filter((item) => item.id !== id);
+      db.updatedAt = new Date().toISOString();
+      await store.setJSON(DB_KEY, db);
+      return jsonResponse(
+        { ok: true, reviewQueue: db.reviewQueue, updatedAt: db.updatedAt },
+        200
+      );
+    }
+
+    if (method === 'POST' && urlPath === '/api/telegram-webhook') {
+      const update = await req.json().catch(() => ({}));
+      const message = update?.message || update?.channel_post;
+      const chatId = message?.chat?.id;
+      const photos = Array.isArray(message?.photo) ? message.photo : [];
+
+      if (!chatId || photos.length === 0) {
+        return jsonResponse({ ok: true, ignored: true }, 200);
+      }
+
+      const db = await readDb(store);
+      const token =
+        db.botSettings?.telegramBotToken ||
+        process.env.TELEGRAM_BOT_TOKEN ||
+        '';
+      const geminiKey =
+        db.botSettings?.geminiApiKey || process.env.GEMINI_API_KEY || '';
+
+      const replyTelegram = async (text) => {
+        if (!token) return;
+        await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: chatId, text }),
+        }).catch(() => {});
+      };
+
+      if (!token) {
+        return jsonResponse({ ok: false, error: 'Missing Telegram token' }, 200);
+      }
+
+      // Download highest resolution photo from Telegram
+      const largestPhoto = photos[photos.length - 1];
+      const fileMetaRes = await fetch(
+        `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(
+          largestPhoto.file_id
+        )}`
+      );
+      const fileMeta = await fileMetaRes.json().catch(() => ({}));
+      const filePath = fileMeta?.result?.file_path;
+      if (!filePath) {
+        await replyTelegram('Gagal mengambil file foto dari Telegram.');
+        return jsonResponse({ ok: true }, 200);
+      }
+
+      const imgRes = await fetch(
+        `https://api.telegram.org/file/bot${token}/${filePath}`
+      );
+      const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+      const imgBase64 = imgBuf.toString('base64');
+      const dataUrl = `data:image/jpeg;base64,${imgBase64}`;
+      const caption = String(message?.caption ?? '').trim();
+      const senderName = [
+        message?.from?.first_name,
+        message?.from?.last_name,
+      ]
+        .filter(Boolean)
+        .join(' ') || message?.from?.username || 'Telegram';
+
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const timeNow = `${pad((now.getUTCHours() + 7) % 24)}:${pad(
+        now.getUTCMinutes()
+      )}`;
+
+      const masterWithPhotos = (db.masterData || []).filter(
+        (m) => Array.isArray(m.photos) && m.photos.length > 0
+      );
+
+      let matchedTarget = null;
+      let matchReason = 'Tidak ada foto referensi yang cocok di Master Data.';
+
+      if (geminiKey && masterWithPhotos.length > 0) {
+        const parts = [
+          {
+            text:
+              'Kamu adalah sistem AI Vision Preventive Maintenance RSUD Kabupaten Tangerang. ' +
+              'Tugasmu: bandingkan FOTO BARU dari Telegram (gambar pertama) dengan daftar FOTO REFERENSI Master Data berikut. ' +
+              'Jika foto baru menunjukkan perangkat/ruangan/layar yang SAMA dengan salah satu item Master Data (confidence >= 0.70), kembalikan JSON: ' +
+              '{"matched": true, "targetValue": "<targetValue>", "confidence": 0.95, "reason": "<alasan singkat>"}. ' +
+              'Jika foto baru TIDAK sesuai dengan satupun item Master Data, kembalikan: ' +
+              '{"matched": false, "targetValue": null, "confidence": 0.2, "reason": "<alasan singkat kenapa tidak cocok>"}.\n' +
+              (caption ? `Caption dari pengirim Telegram: "${caption}"\n` : ''),
+          },
+          {
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: imgBase64,
+            },
+          },
+        ];
+
+        for (const entry of masterWithPhotos.slice(0, 25)) {
+          parts.push({
+            text: `Referensi Item -> targetValue: "${entry.targetValue}", nama: "${entry.label}", lokasi: "${entry.breadcrumb}"${
+              entry.keywords ? `, ciri: "${entry.keywords}"` : ''
+            }`,
+          });
+          for (const refPhoto of entry.photos.slice(0, 2)) {
+            const raw = String(refPhoto.dataUrl || '');
+            const commaIdx = raw.indexOf(',');
+            if (commaIdx > -1) {
+              const b64 = raw.slice(commaIdx + 1);
+              const mimeMatch = raw.match(/^data:([^;]+);/);
+              parts.push({
+                inlineData: {
+                  mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg',
+                  data: b64,
+                },
+              });
+            }
+          }
+        }
+
+        try {
+          const gemRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+              geminiKey
+            )}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts }],
+                generationConfig: {
+                  responseMimeType: 'application/json',
+                  temperature: 0.1,
+                },
+              }),
+            }
+          );
+          const gemJson = await gemRes.json().catch(() => ({}));
+          const rawText =
+            gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const parsed = JSON.parse(rawText);
+          if (
+            parsed?.matched &&
+            parsed?.targetValue &&
+            Number(parsed?.confidence ?? 0) >= 0.7
+          ) {
+            matchedTarget = masterWithPhotos.find(
+              (m) => m.targetValue === parsed.targetValue
+            );
+            matchReason = parsed.reason || 'Cocok dengan foto Master Data.';
+          } else if (parsed?.reason) {
+            matchReason = parsed.reason;
+          }
+        } catch {
+          matchReason = 'Gagal memproses AI Vision; masuk antrean Review.';
+        }
+      } else if (!geminiKey) {
+        matchReason = 'Gemini API Key belum diatur; masuk antrean Review.';
+      } else {
+        matchReason = 'Master Data belum memiliki foto referensi; masuk antrean Review.';
+      }
+
+      const newPhoto = {
+        id: `tg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        dataUrl,
+        caption: caption || `Via Telegram (${senderName})`,
+        timestamp: timeNow,
+      };
+
+      let insertedToDraft = false;
+      if (matchedTarget && db.draft && Array.isArray(db.draft.sections)) {
+        const parts = matchedTarget.targetValue.split(':');
+        const kind = parts[0];
+        const secId = parts[1];
+        for (const sec of db.draft.sections) {
+          if (sec.id !== secId) continue;
+          if (kind === 'section') {
+            sec.photos = [...(sec.photos || []), newPhoto];
+            insertedToDraft = true;
+          } else if (kind === 'subgroup') {
+            const sgId = parts[2];
+            const sg = (sec.subGroups || []).find((g) => g.id === sgId);
+            if (sg) {
+              sg.photos = [...(sg.photos || []), newPhoto];
+              insertedToDraft = true;
+            }
+          } else if (kind === 'item') {
+            const itemId = parts[2];
+            const sgId = parts[3];
+            if (sgId) {
+              const sg = (sec.subGroups || []).find((g) => g.id === sgId);
+              const it = sg?.items?.find((i) => i.id === itemId);
+              if (it) {
+                it.photos = [...(it.photos || []), newPhoto];
+                insertedToDraft = true;
+              }
+            } else {
+              const it = (sec.items || []).find((i) => i.id === itemId);
+              if (it) {
+                it.photos = [...(it.photos || []), newPhoto];
+                insertedToDraft = true;
+              }
+            }
+          }
+        }
+      }
+
+      if (insertedToDraft) {
+        db.updatedAt = new Date().toISOString();
+        await store.setJSON(DB_KEY, db);
+        await replyTelegram(
+          `✅ Foto masuk otomatis ke checklist:\n• ${matchedTarget.label}\n(${matchReason})`
+        );
+      } else {
+        db.reviewQueue = [
+          {
+            id: newPhoto.id,
+            dataUrl,
+            caption: newPhoto.caption,
+            timestamp: timeNow,
+            telegramUser: senderName,
+            reason: matchReason,
+            status: 'review',
+            createdAt: new Date().toISOString(),
+          },
+          ...(db.reviewQueue || []),
+        ].slice(0, 50);
+        db.updatedAt = new Date().toISOString();
+        await store.setJSON(DB_KEY, db);
+        await replyTelegram(
+          `⚠️ Foto tidak cocok dengan Master Data.\nStatus: PERLU REVIEW (silakan masukkan manual di menu Master Data → Antrean Review).\nAlasan: ${matchReason}`
+        );
+      }
+
+      return jsonResponse({ ok: true, matched: Boolean(insertedToDraft) }, 200);
     }
 
     // For /api/ocr-timestamp on Netlify, let client-side tesseract.js fallback handle OCR cleanly

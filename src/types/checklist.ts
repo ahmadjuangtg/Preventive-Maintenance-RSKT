@@ -74,3 +74,32 @@ export interface FlattenedItemEntry {
   item: ChecklistItem;
   breadcrumb: string;
 }
+
+export interface MasterDataEntry {
+  targetValue: string; // e.g. "item:A:A-b-1:A-b" or "item:E:E-1-1:E-1"
+  label: string;
+  breadcrumb: string;
+  photos: PhotoAttachment[]; // 1-2 reference photos
+  keywords?: string;
+  updatedAt: string;
+}
+
+export interface TelegramReviewItem {
+  id: string;
+  dataUrl: string;
+  caption: string;
+  timestamp: string;
+  telegramUser?: string;
+  reason: string;
+  status: 'review';
+  suggestedTarget?: string;
+  createdAt: string;
+}
+
+export interface BotIntegrationSettings {
+  telegramBotToken: string;
+  geminiApiKey: string;
+  webhookUrl?: string;
+  webhookActive?: boolean;
+  updatedAt?: string;
+}

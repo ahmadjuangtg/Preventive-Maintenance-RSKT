@@ -1,5 +1,11 @@
 import { del, get, set } from 'idb-keyval';
-import type { ChecklistReport, ChecklistSection } from '../types/checklist';
+import type {
+  BotIntegrationSettings,
+  ChecklistReport,
+  ChecklistSection,
+  MasterDataEntry,
+  TelegramReviewItem,
+} from '../types/checklist';
 import { formatSlashDate } from './dateUtils';
 
 const DRAFT_KEY = 'pm_rsud_active_draft_v1';
@@ -10,6 +16,9 @@ export interface SharedStateResponse {
   draft: ChecklistReport | null;
   history: ChecklistReport[];
   customTemplate: ChecklistSection[] | null;
+  masterData: MasterDataEntry[];
+  reviewQueue: TelegramReviewItem[];
+  botSettings: BotIntegrationSettings;
   updatedAt: string | null;
   syncedFromServer: boolean;
 }
@@ -99,6 +108,9 @@ export async function loadSharedState(): Promise<SharedStateResponse> {
         draft?: ChecklistReport | null;
         history?: ChecklistReport[];
         customTemplate?: ChecklistSection[] | null;
+        masterData?: MasterDataEntry[];
+        reviewQueue?: TelegramReviewItem[];
+        botSettings?: BotIntegrationSettings;
         updatedAt?: string | null;
       };
 
@@ -135,6 +147,16 @@ export async function loadSharedState(): Promise<SharedStateResponse> {
         draft,
         history,
         customTemplate,
+        masterData: Array.isArray(serverData.masterData)
+          ? serverData.masterData
+          : [],
+        reviewQueue: Array.isArray(serverData.reviewQueue)
+          ? serverData.reviewQueue
+          : [],
+        botSettings: serverData.botSettings ?? {
+          telegramBotToken: '',
+          geminiApiKey: '',
+        },
         updatedAt: serverData.updatedAt ?? null,
         syncedFromServer: true,
       };
@@ -147,6 +169,12 @@ export async function loadSharedState(): Promise<SharedStateResponse> {
     draft: localDraft,
     history: Array.isArray(localHistory) ? localHistory : [],
     customTemplate: localTemplate,
+    masterData: [],
+    reviewQueue: [],
+    botSettings: {
+      telegramBotToken: '',
+      geminiApiKey: '',
+    },
     updatedAt: null,
     syncedFromServer: false,
   };
@@ -288,4 +316,64 @@ export async function clearCustomTemplate(): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sections: null }),
   }).catch(() => {});
+}
+
+export async function saveMasterData(
+  masterData: MasterDataEntry[]
+): Promise<boolean> {
+  try {
+    const res = await fetch('/api/master-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ masterData }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveBotSettings(payload: {
+  telegramBotToken: string;
+  geminiApiKey: string;
+  activateWebhook?: boolean;
+}): Promise<{
+  ok: boolean;
+  botSettings?: BotIntegrationSettings;
+  webhookError?: string | null;
+}> {
+  try {
+    const res = await fetch('/api/bot-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      botSettings?: BotIntegrationSettings;
+      webhookError?: string | null;
+    };
+    return {
+      ok: res.ok && Boolean(data.ok),
+      botSettings: data.botSettings,
+      webhookError: data.webhookError ?? null,
+    };
+  } catch {
+    return { ok: false, webhookError: 'Gagal menghubungi server' };
+  }
+}
+
+export async function deleteReviewQueueItem(
+  id: string
+): Promise<TelegramReviewItem[] | null> {
+  try {
+    const res = await fetch(`/api/review-queue/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { reviewQueue?: TelegramReviewItem[] };
+    return Array.isArray(data.reviewQueue) ? data.reviewQueue : [];
+  } catch {
+    return null;
+  }
 }

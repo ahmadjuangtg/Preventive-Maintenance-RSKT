@@ -1,6 +1,7 @@
 import {
   Camera,
   ClipboardList,
+  Database,
   FileOutput,
   History as HistoryIcon,
 } from 'lucide-react';
@@ -10,6 +11,7 @@ import { GalleryTab } from './components/GalleryTab';
 import { Header } from './components/Header';
 import { HistoryTab } from './components/HistoryTab';
 import { LoadingOverlay } from './components/LoadingOverlay';
+import { MasterDataTab } from './components/MasterDataTab';
 import { PhotoLightbox } from './components/PhotoLightbox';
 import { ReportTab } from './components/ReportTab';
 import { TimestampPromptModal } from './components/TimestampPromptModal';
@@ -22,13 +24,16 @@ import {
 } from './data/checklistTemplate';
 import { createSampleReport } from './data/sampleReport';
 import type {
+  BotIntegrationSettings,
   ChecklistItem,
   ChecklistReport,
   ChecklistSection,
   FlattenedPhotoEntry,
+  MasterDataEntry,
   PhotoAttachment,
   PhotoTimestampMode,
   StatusMode,
+  TelegramReviewItem,
 } from './types/checklist';
 import { formatSlashDate, getTodayIsoDate } from './utils/dateUtils';
 import { extractLatestTimestampFromSource } from './utils/ocrTimestampExtractor';
@@ -39,15 +44,18 @@ import {
 import {
   clearCustomTemplate,
   deleteReportFromHistory,
+  deleteReviewQueueItem,
   loadReportHistory,
   loadSharedState,
   resetSectionsFromTemplate,
   saveActiveDraft,
+  saveBotSettings,
   saveCustomTemplate,
+  saveMasterData,
   saveReportToHistory,
 } from './utils/storage';
 
-type ActiveTab = 'checklist' | 'gallery' | 'report' | 'history';
+type ActiveTab = 'checklist' | 'gallery' | 'report' | 'history' | 'master';
 
 const TIMESTAMP_MODE_STORAGE_KEY = 'pm-rskt-photo-timestamp-mode';
 
@@ -66,6 +74,13 @@ export function App() {
   const [customTemplate, setCustomTemplate] = useState<
     ChecklistSection[] | null
   >(null);
+  const [masterData, setMasterData] = useState<MasterDataEntry[]>([]);
+  const [reviewQueue, setReviewQueue] = useState<TelegramReviewItem[]>([]);
+  const [botSettings, setBotSettings] = useState<BotIntegrationSettings>({
+    telegramBotToken: '',
+    geminiApiKey: '',
+  });
+  const [isSyncingMaster, setIsSyncingMaster] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('checklist');
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -187,6 +202,9 @@ export function App() {
         });
       }
       setHistory(shared.history.map(normalizeReportShift));
+      setMasterData(shared.masterData);
+      setReviewQueue(shared.reviewQueue);
+      setBotSettings(shared.botSettings);
       setIsHydrated(true);
     });
     return () => {
@@ -1073,6 +1091,84 @@ export function App() {
     [notify]
   );
 
+  const handleRefreshMasterAndDraft = useCallback(async () => {
+    setIsSyncingMaster(true);
+    try {
+      const shared = await loadSharedState();
+      setMasterData(shared.masterData);
+      setReviewQueue(shared.reviewQueue);
+      setBotSettings(shared.botSettings);
+      if (shared.draft && Array.isArray(shared.draft.sections)) {
+        setReport({
+          ...shared.draft,
+          shift: normalizeShift(shared.draft.shift),
+          sections: resequenceSections(shared.draft.sections),
+        });
+      }
+      notify('Data Master, Review Telegram & Checklist disinkronkan');
+    } finally {
+      setIsSyncingMaster(false);
+    }
+  }, [notify]);
+
+  const handleSaveMasterData = useCallback(
+    async (next: MasterDataEntry[]) => {
+      setMasterData(next);
+      const ok = await saveMasterData(next);
+      notify(
+        ok
+          ? 'Master Data foto referensi tersimpan ke server'
+          : 'Gagal menyimpan Master Data ke server'
+      );
+    },
+    [notify]
+  );
+
+  const handleAssignReviewToTarget = useCallback(
+    async (reviewItem: TelegramReviewItem, targetValue: string) => {
+      handleAssignPhotoToTarget(targetValue, {
+        id: reviewItem.id,
+        dataUrl: reviewItem.dataUrl,
+        caption: reviewItem.caption,
+        timestamp: reviewItem.timestamp,
+      });
+      const updated = await deleteReviewQueueItem(reviewItem.id);
+      setReviewQueue(
+        updated ?? reviewQueue.filter((item) => item.id !== reviewItem.id)
+      );
+      notify('Foto review berhasil dimasukkan ke checklist');
+    },
+    [handleAssignPhotoToTarget, notify, reviewQueue]
+  );
+
+  const handleDiscardReviewItem = useCallback(
+    async (id: string) => {
+      const updated = await deleteReviewQueueItem(id);
+      setReviewQueue(updated ?? reviewQueue.filter((item) => item.id !== id));
+      notify('Foto review dihapus');
+    },
+    [notify, reviewQueue]
+  );
+
+  const handleSaveBotSettings = useCallback(
+    async (payload: {
+      telegramBotToken: string;
+      geminiApiKey: string;
+      activateWebhook?: boolean;
+    }) => {
+      const res = await saveBotSettings(payload);
+      if (res.botSettings) {
+        setBotSettings(res.botSettings);
+      }
+      if (res.ok) {
+        notify('Pengaturan Bot Telegram & Gemini AI aktif tersimpan!');
+      } else {
+        notify(res.webhookError || 'Pengaturan disimpan, tapi webhook gagal aktif');
+      }
+    },
+    [notify]
+  );
+
   return (
     <div className="min-h-screen bg-[#3685c0] text-slate-900">
       <LoadingOverlay
@@ -1180,6 +1276,24 @@ export function App() {
             onDeleteReport={handleDeleteFromHistory}
           />
         )}
+
+        {activeTab === 'master' && (
+          <MasterDataTab
+            report={report}
+            masterData={masterData}
+            reviewQueue={reviewQueue}
+            botSettings={botSettings}
+            isSyncing={isSyncingMaster}
+            onRefreshFromServer={() => void handleRefreshMasterAndDraft()}
+            onSaveMasterData={handleSaveMasterData}
+            onAssignReviewToTarget={handleAssignReviewToTarget}
+            onDiscardReviewItem={handleDiscardReviewItem}
+            onSaveBotSettings={handleSaveBotSettings}
+            onPreviewPhoto={(photo, title) =>
+              setLightboxState({ photo, title })
+            }
+          />
+        )}
       </main>
 
       {/* Toast Notification */}
@@ -1193,7 +1307,7 @@ export function App() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white/95 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] backdrop-blur-md">
-        <div className="mx-auto grid max-w-2xl grid-cols-4">
+        <div className="mx-auto grid max-w-2xl grid-cols-5">
           <button
             type="button"
             onClick={() => setActiveTab('checklist')}
@@ -1255,8 +1369,29 @@ export function App() {
             <HistoryIcon className="h-5 w-5" />
             <span>Riwayat</span>
             {history.length > 0 && (
-              <span className="absolute top-1.5 right-[22%] rounded-full bg-slate-700 px-1.5 text-[9px] font-bold text-white">
+              <span className="absolute top-1.5 right-[18%] rounded-full bg-slate-700 px-1.5 text-[9px] font-bold text-white">
                 {history.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('master');
+              void handleRefreshMasterAndDraft();
+            }}
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold transition ${
+              activeTab === 'master'
+                ? 'text-[#3685c0]'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Database className="h-5 w-5" />
+            <span>Master</span>
+            {reviewQueue.length > 0 && (
+              <span className="absolute top-1.5 right-[18%] rounded-full bg-amber-500 px-1.5 text-[9px] font-bold text-white">
+                {reviewQueue.length}
               </span>
             )}
           </button>
