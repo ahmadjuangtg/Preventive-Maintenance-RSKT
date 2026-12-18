@@ -208,7 +208,7 @@ export default async (req) => {
       const chatId = message?.chat?.id;
       const photos = Array.isArray(message?.photo) ? message.photo : [];
 
-      if (!chatId || photos.length === 0) {
+      if (!chatId) {
         return jsonResponse({ ok: true, ignored: true }, 200);
       }
 
@@ -231,6 +231,18 @@ export default async (req) => {
 
       if (!token) {
         return jsonResponse({ ok: false, error: 'Missing Telegram token' }, 200);
+      }
+
+      if (photos.length === 0) {
+        const masterCount = (db.masterData || []).filter(
+          (m) => Array.isArray(m.photos) && m.photos.length > 0
+        ).length;
+        await replyTelegram(
+          `🤖 Bot Preventive Maintenance RSKT aktif!\n` +
+            `• Master Data referensi: ${masterCount} item\n\n` +
+            `Silakan kirim FOTO perangkat/layar ke chat ini (sebagai Foto, bukan File). AI Vision akan mencocokkannya otomatis ke checklist.`
+        );
+        return jsonResponse({ ok: true, repliedText: true }, 200);
       }
 
       // Download highest resolution photo from Telegram
