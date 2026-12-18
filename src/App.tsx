@@ -784,6 +784,22 @@ export function App() {
     [notify, persistStructureUpdate]
   );
 
+  const handleMoveSection = useCallback(
+    (sectionId: string, direction: 'up' | 'down') => {
+      persistStructureUpdate((sections) => {
+        const idx = sections.findIndex((s) => s.id === sectionId);
+        if (idx === -1) return sections;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= sections.length) return sections;
+        const copy = [...sections];
+        const [moved] = copy.splice(idx, 1);
+        copy.splice(targetIdx, 0, moved);
+        return copy;
+      });
+    },
+    [persistStructureUpdate]
+  );
+
   const handleMoveItem = useCallback(
     (
       sectionId: string,
@@ -1233,6 +1249,7 @@ export function App() {
             onAddSection={handleAddSection}
             onEditSectionTitle={handleEditSectionTitle}
             onDeleteSection={handleDeleteSection}
+            onMoveSection={handleMoveSection}
             onRestoreFactoryTemplate={handleRestoreFactoryTemplate}
             onPreviewPhoto={(photo, title) =>
               setLightboxState({ photo, title })

@@ -134,6 +134,7 @@ interface ChecklistTabProps {
   onAddSection: (codeLetter: string, title: string, isStandalone: boolean) => void;
   onEditSectionTitle: (sectionId: string, newTitle: string) => void;
   onDeleteSection: (sectionId: string) => void;
+  onMoveSection: (sectionId: string, direction: 'up' | 'down') => void;
   onRestoreFactoryTemplate: () => void;
   onPreviewPhoto: (photo: PhotoAttachment, title: string) => void;
   photoTimestampMode: PhotoTimestampMode;
@@ -195,6 +196,7 @@ export function ChecklistTab({
   onAddSection,
   onEditSectionTitle,
   onDeleteSection,
+  onMoveSection,
   onRestoreFactoryTemplate,
   onPreviewPhoto,
   photoTimestampMode,
@@ -886,7 +888,7 @@ export function ChecklistTab({
 
       {/* Checklist Sections */}
       <div className="space-y-2.5">
-        {report.sections.map((section) => {
+        {report.sections.map((section, sectionIdx) => {
           const metrics = countSectionMetrics(section);
           const q = searchQuery.trim().toLowerCase();
 
@@ -971,6 +973,24 @@ export function ChecklistTab({
                     <div className="flex shrink-0 items-center gap-1.5">
                       {isManageMode && (
                         <>
+                          <button
+                            type="button"
+                            disabled={sectionIdx === 0}
+                            onClick={() => onMoveSection(section.id, 'up')}
+                            title="Pindah kategori ke atas"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sectionIdx === report.sections.length - 1}
+                            onClick={() => onMoveSection(section.id, 'down')}
+                            title="Pindah kategori ke bawah"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -1153,22 +1173,42 @@ export function ChecklistTab({
 
                 <div className="flex shrink-0 items-center gap-1">
                   {isManageMode && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Hapus seluruh bagian "${section.code} ${section.title}" beserta item di dalamnya?`
-                          )
-                        ) {
-                          onDeleteSection(section.id);
-                        }
-                      }}
-                      title="Hapus bagian ini"
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={sectionIdx === 0}
+                        onClick={() => onMoveSection(section.id, 'up')}
+                        title="Pindah kategori ke atas"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sectionIdx === report.sections.length - 1}
+                        onClick={() => onMoveSection(section.id, 'down')}
+                        title="Pindah kategori ke bawah"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Hapus seluruh bagian "${section.code} ${section.title}" beserta item di dalamnya?`
+                            )
+                          ) {
+                            onDeleteSection(section.id);
+                          }
+                        }}
+                        title="Hapus bagian ini"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
