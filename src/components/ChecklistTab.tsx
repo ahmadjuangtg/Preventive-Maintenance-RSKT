@@ -10,7 +10,6 @@ import {
   FolderPlus,
   Pencil,
   Plus,
-  RotateCcw,
   ScanSearch,
   Search,
   SlidersHorizontal,
@@ -172,7 +171,7 @@ function suggestNextSectionLetter(sections: ChecklistSection[]): string {
 export function ChecklistTab({
   report,
   notOkCount,
-  hasCustomTemplate,
+  hasCustomTemplate: _hasCustomTemplate,
   onUpdateMeta,
   onToggleItemStatus,
   onUpdateItemNote,
@@ -199,7 +198,7 @@ export function ChecklistTab({
   onEditSectionTitle,
   onDeleteSection,
   onMoveSection,
-  onRestoreFactoryTemplate,
+  onRestoreFactoryTemplate: _onRestoreFactoryTemplate,
   onPreviewPhoto,
   photoTimestampMode,
   onChangePhotoTimestampMode,
@@ -1573,25 +1572,6 @@ export function ChecklistTab({
                 <Plus className="h-4 w-4" />
                 <span>Tambah Bagian Baru</span>
               </button>
-
-              {hasCustomTemplate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Kembalikan daftar checklist ke template awal RSUD (A–N, 70 item)? Foto/catatan pada item kustom akan dihapus.'
-                      )
-                    ) {
-                      onRestoreFactoryTemplate();
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Kembalikan Daftar Awal</span>
-                </button>
-              )}
             </div>
           )}
         </section>

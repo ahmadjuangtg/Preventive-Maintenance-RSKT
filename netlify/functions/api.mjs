@@ -423,6 +423,47 @@ export default async (req) => {
             }
           }
         }
+
+        // Fallback: if IDs changed after reordering/copying, match by item label or section title
+        if (!insertedToDraft) {
+          const cleanLabel = String(matchedTarget.label || '')
+            .replace(/^[A-Za-z0-9]+\.\s*/, '')
+            .replace(/^[a-z]\)\.\s*/i, '')
+            .trim()
+            .toLowerCase();
+          if (cleanLabel) {
+            for (const sec of db.draft.sections) {
+              if (insertedToDraft) break;
+              if (
+                sec.isStandalone &&
+                sec.title.trim().toLowerCase() === cleanLabel &&
+                sec.items?.[0]
+              ) {
+                sec.items[0].photos = [...(sec.items[0].photos || []), newPhoto];
+                insertedToDraft = true;
+                break;
+              }
+              for (const it of sec.items || []) {
+                if (it.label.trim().toLowerCase() === cleanLabel) {
+                  it.photos = [...(it.photos || []), newPhoto];
+                  insertedToDraft = true;
+                  break;
+                }
+              }
+              if (insertedToDraft) break;
+              for (const sg of sec.subGroups || []) {
+                for (const it of sg.items || []) {
+                  if (it.label.trim().toLowerCase() === cleanLabel) {
+                    it.photos = [...(it.photos || []), newPhoto];
+                    insertedToDraft = true;
+                    break;
+                  }
+                }
+                if (insertedToDraft) break;
+              }
+            }
+          }
+        }
       }
 
       if (insertedToDraft) {
