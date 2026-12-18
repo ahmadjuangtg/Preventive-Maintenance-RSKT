@@ -306,13 +306,14 @@ export default async (req) => {
           },
         ];
 
-        for (const entry of masterWithPhotos.slice(0, 25)) {
+        for (const entry of masterWithPhotos.slice(0, 15)) {
           parts.push({
             text: `Referensi Item -> targetValue: "${entry.targetValue}", nama: "${entry.label}", lokasi: "${entry.breadcrumb}"${
               entry.keywords ? `, ciri: "${entry.keywords}"` : ''
             }`,
           });
-          for (const refPhoto of entry.photos.slice(0, 2)) {
+          const refPhoto = entry.photos[0];
+          if (refPhoto) {
             const raw = String(refPhoto.dataUrl || '');
             const commaIdx = raw.indexOf(',');
             if (commaIdx > -1) {
@@ -346,23 +347,32 @@ export default async (req) => {
             }
           );
           const gemJson = await gemRes.json().catch(() => ({}));
-          const rawText =
-            gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          const parsed = JSON.parse(rawText);
-          if (
-            parsed?.matched &&
-            parsed?.targetValue &&
-            Number(parsed?.confidence ?? 0) >= 0.7
-          ) {
-            matchedTarget = masterWithPhotos.find(
-              (m) => m.targetValue === parsed.targetValue
-            );
-            matchReason = parsed.reason || 'Cocok dengan foto Master Data.';
-          } else if (parsed?.reason) {
-            matchReason = parsed.reason;
+          if (!gemRes.ok || gemJson?.error) {
+            matchReason = `Gemini API Error (${gemRes.status}): ${
+              gemJson?.error?.message || 'Gagal memanggil Gemini Vision'
+            }`;
+          } else {
+            const rawText =
+              gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+            const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+            if (
+              parsed?.matched &&
+              parsed?.targetValue &&
+              Number(parsed?.confidence ?? 0) >= 0.7
+            ) {
+              matchedTarget = masterWithPhotos.find(
+                (m) => m.targetValue === parsed.targetValue
+              );
+              matchReason = parsed.reason || 'Cocok dengan foto Master Data.';
+            } else if (parsed?.reason) {
+              matchReason = parsed.reason;
+            }
           }
-        } catch {
-          matchReason = 'Gagal memproses AI Vision; masuk antrean Review.';
+        } catch (err) {
+          matchReason = `Gagal memproses AI Vision (${
+            err instanceof Error ? err.message : 'parse error'
+          }); masuk antrean Review.`;
         }
       } else if (!geminiKey) {
         matchReason = 'Gemini API Key belum diatur; masuk antrean Review.';

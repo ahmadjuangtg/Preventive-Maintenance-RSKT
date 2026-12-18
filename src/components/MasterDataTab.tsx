@@ -540,7 +540,9 @@ export function MasterDataTab({
                       >
                         {targets.map((t) => (
                           <option key={t.targetValue} value={t.targetValue}>
-                            {t.breadcrumb} › {t.label}
+                            {t.breadcrumb === t.label
+                              ? t.label
+                              : `${t.breadcrumb} › ${t.label}`}
                           </option>
                         ))}
                       </select>
