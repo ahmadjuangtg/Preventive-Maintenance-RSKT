@@ -164,7 +164,9 @@ function suggestNextSubGroupCode(subGroups: ChecklistSubGroup[]): string {
 function suggestNextSectionLetter(sections: ChecklistSection[]): string {
   const idx = sections.length;
   if (idx < 26) return String.fromCharCode(65 + idx);
-  return `S${idx + 1}`;
+  const first = String.fromCharCode(65 + Math.floor(idx / 26) - 1);
+  const second = String.fromCharCode(65 + (idx % 26));
+  return `${first}${second}`;
 }
 
 export function ChecklistTab({
