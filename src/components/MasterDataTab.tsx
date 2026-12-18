@@ -132,7 +132,18 @@ export function MasterDataTab({
 
   const filteredTargets = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return targets.filter((t) => {
+    const targetIds = new Set(targets.map((t) => t.targetValue));
+    const extraMasterTargets: TargetOption[] = masterData
+      .filter((m) => m.photos.length > 0 && !targetIds.has(m.targetValue))
+      .map((m) => ({
+        targetValue: m.targetValue,
+        label: m.label,
+        breadcrumb: m.breadcrumb,
+      }));
+
+    const combined = onlyWithPhotos ? [...targets, ...extraMasterTargets] : targets;
+
+    return combined.filter((t) => {
       const entry = masterMap.get(t.targetValue);
       if (onlyWithPhotos && (!entry || entry.photos.length === 0)) {
         return false;
@@ -144,7 +155,7 @@ export function MasterDataTab({
         (entry?.keywords ?? '').toLowerCase().includes(q)
       );
     });
-  }, [masterMap, onlyWithPhotos, search, targets]);
+  }, [masterData, masterMap, onlyWithPhotos, search, targets]);
 
   const configuredCount = useMemo(
     () => masterData.filter((m) => m.photos.length > 0).length,
