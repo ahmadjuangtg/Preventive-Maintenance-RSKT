@@ -166,13 +166,13 @@ export function MasterDataTab({
     if (!files || files.length === 0 || !uploadTarget) return;
     const existing = masterMap.get(uploadTarget.targetValue);
     const currentPhotos = existing?.photos ?? [];
-    const remainingSlots = Math.max(0, 2 - currentPhotos.length);
+    const remainingSlots = Math.max(0, 4 - currentPhotos.length);
     if (remainingSlots === 0) return;
 
     const selected = Array.from(files).slice(0, remainingSlots);
     const added: PhotoAttachment[] = [];
     for (const file of selected) {
-      const dataUrl = await compressImage(file, 640, 0.72);
+      const dataUrl = await compressImage(file, 512, 0.7);
       added.push({
         id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         dataUrl,
@@ -185,7 +185,7 @@ export function MasterDataTab({
       targetValue: uploadTarget.targetValue,
       label: uploadTarget.label,
       breadcrumb: uploadTarget.breadcrumb,
-      photos: [...currentPhotos, ...added].slice(0, 2),
+      photos: [...currentPhotos, ...added].slice(0, 4),
       keywords: existing?.keywords ?? '',
       updatedAt: new Date().toISOString(),
     };
@@ -314,7 +314,7 @@ export function MasterDataTab({
                   Master Data Foto Referensi
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Upload 1–2 foto contoh per item (misal IRJ Lt.1, Display
+                  Upload 1–4 foto contoh per item (misal IRJ Lt.1, Display
                   Loket). AI Vision akan mencocokkan foto dari Telegram dengan
                   referensi ini.
                 </p>
@@ -377,7 +377,7 @@ export function MasterDataTab({
                       </h3>
                     </div>
 
-                    {refPhotos.length < 2 && (
+                    {refPhotos.length < 4 && (
                       <button
                         type="button"
                         disabled={isSavingMaster}
@@ -388,13 +388,13 @@ export function MasterDataTab({
                         className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#134b8a] px-2.5 py-1.5 text-xs font-bold text-white hover:bg-[#0e3a6e] active:scale-95 disabled:opacity-50"
                       >
                         <Camera className="h-3.5 w-3.5" />
-                        <span>+ Foto ({refPhotos.length}/2)</span>
+                        <span>+ Foto ({refPhotos.length}/4)</span>
                       </button>
                     )}
                   </div>
 
                   {refPhotos.length > 0 && (
-                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {refPhotos.map((photo) => (
                         <div
                           key={photo.id}

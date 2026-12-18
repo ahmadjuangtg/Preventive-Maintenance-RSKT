@@ -312,8 +312,7 @@ export default async (req) => {
               entry.keywords ? `, ciri: "${entry.keywords}"` : ''
             }`,
           });
-          const refPhoto = entry.photos[0];
-          if (refPhoto) {
+          for (const refPhoto of entry.photos.slice(0, 4)) {
             const raw = String(refPhoto.dataUrl || '');
             const commaIdx = raw.indexOf(',');
             if (commaIdx > -1) {
