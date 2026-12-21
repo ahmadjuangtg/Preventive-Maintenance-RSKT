@@ -34,6 +34,7 @@ interface GalleryTabProps {
     rawFile?: File
   ) => void;
   onRemovePhotoEntry: (entry: FlattenedPhotoEntry) => void;
+  onRemoveAllPhotos: () => void;
   onPreviewPhoto: (photo: PhotoAttachment, title: string) => void;
   photoTimestampMode: PhotoTimestampMode;
   onChangePhotoTimestampMode: (mode: PhotoTimestampMode) => void;
@@ -95,6 +96,7 @@ export function GalleryTab({
   report,
   onAssignPhotoToTarget,
   onRemovePhotoEntry,
+  onRemoveAllPhotos,
   onPreviewPhoto,
   photoTimestampMode,
   onChangePhotoTimestampMode,
@@ -388,6 +390,24 @@ export function GalleryTab({
           <h3 className="text-sm font-bold text-slate-900">
             Foto Terlampir Saat Ini ({photos.length})
           </h3>
+          {photos.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Hapus semua ${photos.length} foto yang terlampir di checklist ini?`
+                  )
+                ) {
+                  onRemoveAllPhotos();
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700 hover:bg-red-100 active:scale-95"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Hapus Semua</span>
+            </button>
+          )}
         </div>
 
         {photos.length === 0 ? (

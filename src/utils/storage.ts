@@ -24,6 +24,31 @@ export interface SharedStateResponse {
 }
 
 let draftSyncTimer: number | null = null;
+let pendingDraftPayload: ChecklistReport | null = null;
+
+function pushDraftToServer(report: ChecklistReport): void {
+  pendingDraftPayload = null;
+  void fetch('/api/draft', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ draft: report }),
+    keepalive: true,
+  }).catch(() => {
+    // Offline / server unreachable fallback
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (pendingDraftPayload) {
+      if (draftSyncTimer) {
+        window.clearTimeout(draftSyncTimer);
+        draftSyncTimer = null;
+      }
+      pushDraftToServer(pendingDraftPayload);
+    }
+  });
+}
 
 export async function loadActiveDraft(): Promise<ChecklistReport | null> {
   try {
@@ -50,18 +75,22 @@ export async function saveActiveDraft(report: ChecklistReport): Promise<void> {
     }
   }
 
+  pendingDraftPayload = report;
   if (draftSyncTimer) {
     window.clearTimeout(draftSyncTimer);
   }
   draftSyncTimer = window.setTimeout(() => {
-    void fetch('/api/draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draft: report }),
-    }).catch(() => {
-      // Offline / server unreachable fallback
-    });
-  }, 700);
+    draftSyncTimer = null;
+    pushDraftToServer(report);
+  }, 200);
+}
+
+export function flushDraftToServer(report: ChecklistReport): void {
+  if (draftSyncTimer) {
+    window.clearTimeout(draftSyncTimer);
+    draftSyncTimer = null;
+  }
+  pushDraftToServer(report);
 }
 
 export async function clearActiveDraft(): Promise<void> {

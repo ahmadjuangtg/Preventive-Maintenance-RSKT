@@ -45,6 +45,7 @@ import {
   clearCustomTemplate,
   deleteReportFromHistory,
   deleteReviewQueueItem,
+  flushDraftToServer,
   loadReportHistory,
   loadSharedState,
   resetSectionsFromTemplate,
@@ -662,6 +663,28 @@ export function App() {
     ]
   );
 
+  const handleRemoveAllPhotos = useCallback(() => {
+    setReport((prev) => {
+      const next: ChecklistReport = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        sections: prev.sections.map((sec) => ({
+          ...sec,
+          photos: [],
+          items: sec.items.map((it) => ({ ...it, photos: [] })),
+          subGroups: sec.subGroups.map((sg) => ({
+            ...sg,
+            photos: [],
+            items: sg.items.map((it) => ({ ...it, photos: [] })),
+          })),
+        })),
+      };
+      flushDraftToServer(next);
+      return next;
+    });
+    notify('Semua foto di checklist ini dihapus');
+  }, [notify]);
+
   const persistStructureUpdate = useCallback(
     (updater: (sections: ChecklistSection[]) => ChecklistSection[]) => {
       setReport((prev) => {
@@ -1265,6 +1288,7 @@ export function App() {
             report={report}
             onAssignPhotoToTarget={handleAssignPhotoToTarget}
             onRemovePhotoEntry={handleRemovePhotoEntry}
+            onRemoveAllPhotos={handleRemoveAllPhotos}
             onPreviewPhoto={(photo, title) =>
               setLightboxState({ photo, title })
             }
