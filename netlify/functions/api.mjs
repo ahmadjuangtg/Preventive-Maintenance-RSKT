@@ -245,11 +245,10 @@ export default async (req) => {
         return jsonResponse({ ok: true, repliedText: true }, 200);
       }
 
-      // Download compressed medium-size photo for AI Vision (saves Gemini tokens/cost) and full photo for storage
+      // Download full photo for storage and balanced-res photo (640-1024px) so AI Vision can read clinic signs clearly
       const largestPhoto = photos[photos.length - 1];
       const aiPhoto =
-        photos.find((p) => (p.width ?? 0) >= 320 && (p.width ?? 0) <= 640) ||
-        photos[Math.min(1, photos.length - 1)] ||
+        photos.find((p) => (p.width ?? 0) >= 640 && (p.width ?? 0) <= 1024) ||
         largestPhoto;
 
       const downloadTgBase64 = async (fileId) => {
@@ -308,11 +307,15 @@ export default async (req) => {
           {
             text:
               'Kamu adalah sistem AI Vision Preventive Maintenance RSUD Kabupaten Tangerang. ' +
-              'Tugasmu: bandingkan FOTO BARU dari Telegram (gambar pertama) dengan daftar FOTO REFERENSI Master Data berikut. ' +
-              'Jika foto baru menunjukkan perangkat/ruangan/layar yang SAMA dengan salah satu item Master Data (confidence >= 0.70), kembalikan JSON: ' +
-              '{"matched": true, "targetValue": "<targetValue>", "confidence": 0.95, "reason": "<alasan singkat>"}. ' +
-              'Jika foto baru TIDAK sesuai dengan satupun item Master Data, kembalikan: ' +
-              '{"matched": false, "targetValue": null, "confidence": 0.2, "reason": "<alasan singkat kenapa tidak cocok>"}.\n' +
+              'Tugasmu: bandingkan FOTO BARU dari Telegram (gambar pertama) dengan daftar FOTO REFERENSI Master Data berikut.\n' +
+              'ATURAN PENTING:\n' +
+              '1. Baca dulu teks papan nama klinik/poli/ruangan/judul aplikasi pada foto baru (misalnya "KLINIK BDH ONKOLOGI", "KLINIK THT", "RADIOLOGI", "LIS", "The Dude").\n' +
+              '2. JANGAN PERNAH mencocokkan ke poli/ruangan lain jika teks papan namanya berbeda (contoh: foto bertuliskan "ONKOLOGI" TIDAK BOLEH masuk ke "THT" walaupun bentuk koridor & TV-nya mirip).\n' +
+              '3. Jika layar monitor/TV pada foto terlihat MATI/HITAM (OFF), TETAP COCOKKAN ke item Master Data ruangan tersebut selama papan nama/ruangan/posisi TV-nya sama (asalkan item poli/ruangan itu memang ada di Master Data).\n' +
+              '4. Jika cocok dengan salah satu item Master Data (confidence >= 0.75), kembalikan JSON: ' +
+              '{"matched": true, "targetValue": "<targetValue>", "confidence": 0.95, "reason": "<alasan singkat max 10 kata>"}.\n' +
+              '5. Jika tidak ada yang cocok di Master Data (atau nama poli pada papan tidak ada di daftar), kembalikan: ' +
+              '{"matched": false, "targetValue": null, "confidence": 0.2, "reason": "<alasan singkat max 12 kata>"}.\n' +
               (caption ? `Caption dari pengirim Telegram: "${caption}"\n` : ''),
           },
           {
@@ -349,7 +352,6 @@ export default async (req) => {
           const models = [
             'gemini-3.5-flash-lite',
             'gemini-3.5-flash',
-            'gemini-2.5-flash-lite',
           ];
           let lastError = 'Gagal memanggil Gemini Vision';
           for (const model of models) {
@@ -367,7 +369,7 @@ export default async (req) => {
                       responseMimeType: 'application/json',
                       temperature: 0.1,
                       maxOutputTokens: 320,
-                      mediaResolution: 'MEDIA_RESOLUTION_LOW',
+                      mediaResolution: 'MEDIA_RESOLUTION_MEDIUM',
                     },
                   }),
                 }
