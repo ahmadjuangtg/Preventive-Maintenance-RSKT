@@ -117,6 +117,9 @@ export function MasterDataTab({
   const [reviewTargets, setReviewTargets] = useState<Record<string, string>>(
     {}
   );
+  const [reviewSearches, setReviewSearches] = useState<Record<string, string>>(
+    {}
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadTarget, setUploadTarget] = useState<TargetOption | null>(null);
 
@@ -485,8 +488,20 @@ export function MasterDataTab({
           ) : (
             <div className="space-y-3">
               {reviewQueue.map((item) => {
+                const rQuery = (reviewSearches[item.id] ?? '').trim().toLowerCase();
+                const filteredReviewTargets = rQuery
+                  ? targets.filter(
+                      (t) =>
+                        t.label.toLowerCase().includes(rQuery) ||
+                        t.breadcrumb.toLowerCase().includes(rQuery)
+                    )
+                  : targets;
                 const selectedTarget =
-                  reviewTargets[item.id] ?? targets[0]?.targetValue ?? '';
+                  filteredReviewTargets.find(
+                    (t) => t.targetValue === reviewTargets[item.id]
+                  )?.targetValue ??
+                  filteredReviewTargets[0]?.targetValue ??
+                  '';
                 return (
                   <div
                     key={item.id}
@@ -527,45 +542,68 @@ export function MasterDataTab({
                       </div>
                     </div>
 
-                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                      <select
-                        value={selectedTarget}
-                        onChange={(e) =>
-                          setReviewTargets((prev) => ({
-                            ...prev,
-                            [item.id]: e.target.value,
-                          }))
-                        }
-                        className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#134b8a]"
-                      >
-                        {targets.map((t) => (
-                          <option key={t.targetValue} value={t.targetValue}>
-                            {t.breadcrumb === t.label
-                              ? t.label
-                              : `${t.breadcrumb} › ${t.label}`}
-                          </option>
-                        ))}
-                      </select>
-
-                      <div className="flex shrink-0 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void onAssignReviewToTarget(item, selectedTarget)
+                    <div className="mt-3 space-y-2">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={reviewSearches[item.id] ?? ''}
+                          onChange={(e) =>
+                            setReviewSearches((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
                           }
-                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 active:scale-95"
+                          placeholder="Cari item tujuan (misal: onkologi, THT, LIS, PACS)..."
+                          className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-[#134b8a]"
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-2 sm:flex-row">
+                        <select
+                          value={selectedTarget}
+                          onChange={(e) =>
+                            setReviewTargets((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#134b8a]"
                         >
-                          <Upload className="h-3.5 w-3.5" />
-                          <span>Masukkan</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void onDiscardReviewItem(item.id)}
-                          className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-red-600 hover:bg-red-100"
-                          aria-label="Hapus foto review"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                          {filteredReviewTargets.length === 0 ? (
+                            <option value="">Tidak ada item yang cocok</option>
+                          ) : (
+                            filteredReviewTargets.map((t) => (
+                              <option key={t.targetValue} value={t.targetValue}>
+                                {t.breadcrumb === t.label
+                                  ? t.label
+                                  : `${t.breadcrumb} › ${t.label}`}
+                              </option>
+                            ))
+                          )}
+                        </select>
+
+                        <div className="flex shrink-0 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!selectedTarget}
+                            onClick={() =>
+                              void onAssignReviewToTarget(item, selectedTarget)
+                            }
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 active:scale-95 disabled:opacity-50"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>Masukkan</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDiscardReviewItem(item.id)}
+                            className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-red-600 hover:bg-red-100"
+                            aria-label="Hapus foto review"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
