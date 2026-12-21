@@ -311,7 +311,7 @@ export default async (req) => {
               'ATURAN PENTING:\n' +
               '1. Baca dulu teks papan nama klinik/poli/ruangan/konter/judul aplikasi pada foto baru (misalnya "KLINIK BDH ONKOLOGI", "KLINIK THT", "Instalasi Radiologi", "Depo Farmasi", "Loket Pendaftaran", "LIS", "The Dude").\n' +
               '2. JANGAN PERNAH mencocokkan ke item lain jika teks papan nama atau identitas ruangannya berbeda (contoh: foto bertuliskan "ONKOLOGI" TIDAK BOLEH masuk ke "THT"; foto "Instalasi Radiologi" atau "Farmasi" TIDAK BOLEH masuk ke "Loket Pendaftaran" walaupun sama-sama meja loket/konter).\n' +
-              '3. Jika layar monitor/TV pada foto terlihat MATI/HITAM (OFF), TETAP COCOKKAN ke item Master Data ruangan tersebut selama papan nama/ruangan/posisi perangkatnya benar-benar sama dengan item itu di Master Data.\n' +
+              '3. Jika layar monitor/TV pada foto terlihat MATI/HITAM (OFF), atau mesin APM/KIOSK sedang mati maupun dibungkus terpal/plastik biru, TETAP COCOKKAN ke item Master Data tersebut dengan melihat lokasi ruangan, dinding, lantai, meja, atau posisi perangkatnya.\n' +
               '4. Jika ragu-ragu atau hanya mirip bentuk ruangan/konternya saja tanpa kecocokan identitas lokasi yang pasti, WAJIB anggap TIDAK COCOK (matched: false) agar masuk Review manual.\n' +
               '5. Jika cocok dengan salah satu item Master Data (confidence >= 0.80), kembalikan JSON: ' +
               '{"matched": true, "targetValue": "<targetValue>", "confidence": 0.95, "reason": "<alasan singkat max 10 kata>"}.\n' +
@@ -449,12 +449,22 @@ export default async (req) => {
         timestamp: timeNow,
       };
 
+      // Re-read latest DB right before writing to minimize race conditions when Telegram sends multiple photos concurrently
+      await new Promise((r) =>
+        setTimeout(r, Math.floor(Math.random() * 250))
+      );
+      const latestDb = await readDb(store);
+
       let insertedToDraft = false;
-      if (matchedTarget && db.draft && Array.isArray(db.draft.sections)) {
+      if (
+        matchedTarget &&
+        latestDb.draft &&
+        Array.isArray(latestDb.draft.sections)
+      ) {
         const parts = matchedTarget.targetValue.split(':');
         const kind = parts[0];
         const secId = parts[1];
-        for (const sec of db.draft.sections) {
+        for (const sec of latestDb.draft.sections) {
           if (sec.id !== secId) continue;
           if (kind === 'section') {
             sec.photos = [...(sec.photos || []), newPhoto];
@@ -494,7 +504,7 @@ export default async (req) => {
             .trim()
             .toLowerCase();
           if (cleanLabel) {
-            for (const sec of db.draft.sections) {
+            for (const sec of latestDb.draft.sections) {
               if (insertedToDraft) break;
               if (
                 sec.isStandalone &&
@@ -529,13 +539,13 @@ export default async (req) => {
       }
 
       if (insertedToDraft) {
-        db.updatedAt = new Date().toISOString();
-        await store.setJSON(DB_KEY, db);
+        latestDb.updatedAt = new Date().toISOString();
+        await store.setJSON(DB_KEY, latestDb);
         await replyTelegram(
           `✅ Foto masuk otomatis ke checklist:\n• ${matchedTarget.label}`
         );
       } else {
-        db.reviewQueue = [
+        latestDb.reviewQueue = [
           {
             id: newPhoto.id,
             dataUrl,
@@ -546,10 +556,10 @@ export default async (req) => {
             status: 'review',
             createdAt: new Date().toISOString(),
           },
-          ...(db.reviewQueue || []),
+          ...(latestDb.reviewQueue || []),
         ].slice(0, 50);
-        db.updatedAt = new Date().toISOString();
-        await store.setJSON(DB_KEY, db);
+        latestDb.updatedAt = new Date().toISOString();
+        await store.setJSON(DB_KEY, latestDb);
         await replyTelegram(
           `⚠️ Foto tidak cocok dengan Master Data.\nStatus: PERLU REVIEW (silakan masukkan manual di menu Master Data → Antrean Review).\nAlasan: ${matchReason}`
         );
