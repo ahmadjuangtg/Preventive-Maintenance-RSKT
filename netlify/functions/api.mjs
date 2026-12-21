@@ -323,13 +323,13 @@ export default async (req) => {
           },
         ];
 
-        for (const entry of masterWithPhotos.slice(0, 15)) {
+        for (const entry of masterWithPhotos.slice(0, 35)) {
           parts.push({
             text: `Referensi Item -> targetValue: "${entry.targetValue}", nama: "${entry.label}", lokasi: "${entry.breadcrumb}"${
               entry.keywords ? `, ciri: "${entry.keywords}"` : ''
             }`,
           });
-          for (const refPhoto of entry.photos.slice(0, 4)) {
+          for (const refPhoto of entry.photos.slice(0, 2)) {
             const raw = String(refPhoto.dataUrl || '');
             const commaIdx = raw.indexOf(',');
             if (commaIdx > -1) {
@@ -345,35 +345,75 @@ export default async (req) => {
           }
         }
 
-        try {
-          const gemRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(
-              geminiKey
-            )}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ role: 'user', parts }],
-                generationConfig: {
-                  responseMimeType: 'application/json',
-                  temperature: 0.1,
-                  maxOutputTokens: 120,
-                  mediaResolution: 'MEDIA_RESOLUTION_LOW',
-                },
-              }),
+        const callGeminiWithRetry = async () => {
+          const models = [
+            'gemini-3.5-flash-lite',
+            'gemini-3.5-flash',
+            'gemini-2.5-flash-lite',
+          ];
+          let lastError = 'Gagal memanggil Gemini Vision';
+          for (const model of models) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const res = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+                  geminiKey
+                )}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{ role: 'user', parts }],
+                    generationConfig: {
+                      responseMimeType: 'application/json',
+                      temperature: 0.1,
+                      maxOutputTokens: 320,
+                      mediaResolution: 'MEDIA_RESOLUTION_LOW',
+                    },
+                  }),
+                }
+              );
+              const json = await res.json().catch(() => ({}));
+              if (res.ok && !json?.error) {
+                return { ok: true, json };
+              }
+              lastError = `Gemini API Error (${res.status}): ${
+                json?.error?.message || 'Gagal memanggil Gemini Vision'
+              }`;
+              if (res.status === 503 || res.status === 429) {
+                await new Promise((r) => setTimeout(r, 900));
+                continue;
+              }
+              break;
             }
-          );
-          const gemJson = await gemRes.json().catch(() => ({}));
-          if (!gemRes.ok || gemJson?.error) {
-            matchReason = `Gemini API Error (${gemRes.status}): ${
-              gemJson?.error?.message || 'Gagal memanggil Gemini Vision'
-            }`;
+          }
+          return { ok: false, error: lastError };
+        };
+
+        try {
+          const gemOutcome = await callGeminiWithRetry();
+          if (!gemOutcome.ok) {
+            matchReason = gemOutcome.error;
           } else {
             const rawText =
-              gemJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+              gemOutcome.json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
             const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-            const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+            let parsed = null;
+            try {
+              parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+            } catch {
+              const mMatch = /"matched"\s*:\s*(true|false)/i.exec(rawText);
+              const tMatch = /"targetValue"\s*:\s*"([^"]+)"/.exec(rawText);
+              const cMatch = /"confidence"\s*:\s*([0-9.]+)/.exec(rawText);
+              const rMatch = /"reason"\s*:\s*"([^"]*)/.exec(rawText);
+              if (mMatch) {
+                parsed = {
+                  matched: mMatch[1].toLowerCase() === 'true',
+                  targetValue: tMatch ? tMatch[1] : null,
+                  confidence: cMatch ? Number(cMatch[1]) : 0.85,
+                  reason: rMatch ? rMatch[1] : '',
+                };
+              }
+            }
             if (
               parsed?.matched &&
               parsed?.targetValue &&
