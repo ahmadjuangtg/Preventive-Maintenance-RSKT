@@ -309,12 +309,13 @@ export default async (req) => {
               'Kamu adalah sistem AI Vision Preventive Maintenance RSUD Kabupaten Tangerang. ' +
               'Tugasmu: bandingkan FOTO BARU dari Telegram (gambar pertama) dengan daftar FOTO REFERENSI Master Data berikut.\n' +
               'ATURAN PENTING:\n' +
-              '1. Baca dulu teks papan nama klinik/poli/ruangan/judul aplikasi pada foto baru (misalnya "KLINIK BDH ONKOLOGI", "KLINIK THT", "RADIOLOGI", "LIS", "The Dude").\n' +
-              '2. JANGAN PERNAH mencocokkan ke poli/ruangan lain jika teks papan namanya berbeda (contoh: foto bertuliskan "ONKOLOGI" TIDAK BOLEH masuk ke "THT" walaupun bentuk koridor & TV-nya mirip).\n' +
-              '3. Jika layar monitor/TV pada foto terlihat MATI/HITAM (OFF), TETAP COCOKKAN ke item Master Data ruangan tersebut selama papan nama/ruangan/posisi TV-nya sama (asalkan item poli/ruangan itu memang ada di Master Data).\n' +
-              '4. Jika cocok dengan salah satu item Master Data (confidence >= 0.75), kembalikan JSON: ' +
+              '1. Baca dulu teks papan nama klinik/poli/ruangan/konter/judul aplikasi pada foto baru (misalnya "KLINIK BDH ONKOLOGI", "KLINIK THT", "Instalasi Radiologi", "Depo Farmasi", "Loket Pendaftaran", "LIS", "The Dude").\n' +
+              '2. JANGAN PERNAH mencocokkan ke item lain jika teks papan nama atau identitas ruangannya berbeda (contoh: foto bertuliskan "ONKOLOGI" TIDAK BOLEH masuk ke "THT"; foto "Instalasi Radiologi" atau "Farmasi" TIDAK BOLEH masuk ke "Loket Pendaftaran" walaupun sama-sama meja loket/konter).\n' +
+              '3. Jika layar monitor/TV pada foto terlihat MATI/HITAM (OFF), TETAP COCOKKAN ke item Master Data ruangan tersebut selama papan nama/ruangan/posisi perangkatnya benar-benar sama dengan item itu di Master Data.\n' +
+              '4. Jika ragu-ragu atau hanya mirip bentuk ruangan/konternya saja tanpa kecocokan identitas lokasi yang pasti, WAJIB anggap TIDAK COCOK (matched: false) agar masuk Review manual.\n' +
+              '5. Jika cocok dengan salah satu item Master Data (confidence >= 0.80), kembalikan JSON: ' +
               '{"matched": true, "targetValue": "<targetValue>", "confidence": 0.95, "reason": "<alasan singkat max 10 kata>"}.\n' +
-              '5. Jika tidak ada yang cocok di Master Data (atau nama poli pada papan tidak ada di daftar), kembalikan: ' +
+              '6. Jika tidak ada yang cocok di Master Data (atau nama poli/ruangan pada foto tidak ada di daftar), kembalikan: ' +
               '{"matched": false, "targetValue": null, "confidence": 0.2, "reason": "<alasan singkat max 12 kata>"}.\n' +
               (caption ? `Caption dari pengirim Telegram: "${caption}"\n` : ''),
           },
@@ -326,13 +327,14 @@ export default async (req) => {
           },
         ];
 
-        for (const entry of masterWithPhotos.slice(0, 35)) {
+        const maxPhotosPerEntry = masterWithPhotos.length > 25 ? 1 : 2;
+        for (const entry of masterWithPhotos.slice(0, 60)) {
           parts.push({
             text: `Referensi Item -> targetValue: "${entry.targetValue}", nama: "${entry.label}", lokasi: "${entry.breadcrumb}"${
               entry.keywords ? `, ciri: "${entry.keywords}"` : ''
             }`,
           });
-          for (const refPhoto of entry.photos.slice(0, 2)) {
+          for (const refPhoto of entry.photos.slice(0, maxPhotosPerEntry)) {
             const raw = String(refPhoto.dataUrl || '');
             const commaIdx = raw.indexOf(',');
             if (commaIdx > -1) {
@@ -419,7 +421,7 @@ export default async (req) => {
             if (
               parsed?.matched &&
               parsed?.targetValue &&
-              Number(parsed?.confidence ?? 0) >= 0.7
+              Number(parsed?.confidence ?? 0) >= 0.8
             ) {
               matchedTarget = masterWithPhotos.find(
                 (m) => m.targetValue === parsed.targetValue
