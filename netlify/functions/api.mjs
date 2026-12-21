@@ -245,25 +245,42 @@ export default async (req) => {
         return jsonResponse({ ok: true, repliedText: true }, 200);
       }
 
-      // Download highest resolution photo from Telegram
+      // Download compressed medium-size photo for AI Vision (saves Gemini tokens/cost) and full photo for storage
       const largestPhoto = photos[photos.length - 1];
-      const fileMetaRes = await fetch(
-        `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(
-          largestPhoto.file_id
-        )}`
-      );
-      const fileMeta = await fileMetaRes.json().catch(() => ({}));
-      const filePath = fileMeta?.result?.file_path;
-      if (!filePath) {
+      const aiPhoto =
+        photos.find((p) => (p.width ?? 0) >= 320 && (p.width ?? 0) <= 640) ||
+        photos[Math.min(1, photos.length - 1)] ||
+        largestPhoto;
+
+      const downloadTgBase64 = async (fileId) => {
+        const metaRes = await fetch(
+          `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(
+            fileId
+          )}`
+        );
+        const meta = await metaRes.json().catch(() => ({}));
+        const fp = meta?.result?.file_path;
+        if (!fp) return null;
+        const imgRes = await fetch(
+          `https://api.telegram.org/file/bot${token}/${fp}`
+        );
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        return buf.toString('base64');
+      };
+
+      const [imgBase64, aiImgBase64] = await Promise.all([
+        downloadTgBase64(largestPhoto.file_id),
+        aiPhoto.file_id === largestPhoto.file_id
+          ? Promise.resolve(null)
+          : downloadTgBase64(aiPhoto.file_id),
+      ]);
+
+      if (!imgBase64) {
         await replyTelegram('Gagal mengambil file foto dari Telegram.');
         return jsonResponse({ ok: true }, 200);
       }
 
-      const imgRes = await fetch(
-        `https://api.telegram.org/file/bot${token}/${filePath}`
-      );
-      const imgBuf = Buffer.from(await imgRes.arrayBuffer());
-      const imgBase64 = imgBuf.toString('base64');
+      const visionBase64 = aiImgBase64 || imgBase64;
       const dataUrl = `data:image/jpeg;base64,${imgBase64}`;
       const caption = String(message?.caption ?? '').trim();
       const senderName = [
@@ -301,7 +318,7 @@ export default async (req) => {
           {
             inlineData: {
               mimeType: 'image/jpeg',
-              data: imgBase64,
+              data: visionBase64,
             },
           },
         ];
@@ -341,6 +358,8 @@ export default async (req) => {
                 generationConfig: {
                   responseMimeType: 'application/json',
                   temperature: 0.1,
+                  maxOutputTokens: 120,
+                  mediaResolution: 'MEDIA_RESOLUTION_LOW',
                 },
               }),
             }
@@ -469,7 +488,7 @@ export default async (req) => {
         db.updatedAt = new Date().toISOString();
         await store.setJSON(DB_KEY, db);
         await replyTelegram(
-          `✅ Foto masuk otomatis ke checklist:\n• ${matchedTarget.label}\n(${matchReason})`
+          `✅ Foto masuk otomatis ke checklist:\n• ${matchedTarget.label}`
         );
       } else {
         db.reviewQueue = [
