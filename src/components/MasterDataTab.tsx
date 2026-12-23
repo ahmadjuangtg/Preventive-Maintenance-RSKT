@@ -2,15 +2,18 @@ import {
   AlertTriangle,
   Bot,
   Camera,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Database,
   RefreshCw,
   Save,
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BotIntegrationSettings,
   ChecklistReport,
@@ -86,6 +89,171 @@ function buildTargetList(report: ChecklistReport): TargetOption[] {
   return list;
 }
 
+function formatTargetDisplay(t: TargetOption): string {
+  return t.breadcrumb === t.label ? t.label : `${t.breadcrumb} › ${t.label}`;
+}
+
+interface SearchableTargetSelectProps {
+  targets: TargetOption[];
+  value: string;
+  onChange: (targetValue: string) => void;
+}
+
+function SearchableTargetSelect({
+  targets,
+  value,
+  onChange,
+}: SearchableTargetSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selectedOption = useMemo(
+    () =>
+      targets.find((t) => t.targetValue === value) ?? targets[0] ?? null,
+    [targets, value]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return targets;
+    return targets.filter(
+      (t) =>
+        t.label.toLowerCase().includes(q) ||
+        t.breadcrumb.toLowerCase().includes(q)
+    );
+  }, [query, targets]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 10);
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [open]);
+
+  const handleSelect = (targetValue: string) => {
+    onChange(targetValue);
+    setOpen(false);
+    setQuery('');
+  };
+
+  return (
+    <div ref={containerRef} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        className={`flex w-full items-center justify-between gap-2 rounded-xl border bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-800 transition outline-none ${
+          open
+            ? 'border-[#134b8a] bg-white ring-2 ring-[#134b8a]/15'
+            : 'border-slate-200 hover:border-slate-300'
+        }`}
+      >
+        <span className="truncate">
+          {selectedOption
+            ? formatTargetDisplay(selectedOption)
+            : 'Pilih item checklist...'}
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute top-full right-0 left-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+          <div className="border-b border-slate-100 bg-slate-50/90 p-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setOpen(false);
+                  } else if (e.key === 'Enter' && filtered[0]) {
+                    e.preventDefault();
+                    handleSelect(filtered[0].targetValue);
+                  }
+                }}
+                placeholder="Ketik untuk cari checklist (misal: onkologi, THT, LIS)..."
+                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-7 pl-8 text-xs text-slate-800 outline-none focus:border-[#134b8a]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    inputRef.current?.focus();
+                  }}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  aria-label="Bersihkan pencarian"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-56 overflow-y-auto py-1">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-4 text-center text-xs text-slate-500">
+                Tidak ada item checklist yang cocok dengan &ldquo;{query}&rdquo;
+              </p>
+            ) : (
+              filtered.map((t) => {
+                const isSelected =
+                  t.targetValue === selectedOption?.targetValue;
+                const showBreadcrumb = t.breadcrumb !== t.label;
+                return (
+                  <button
+                    key={t.targetValue}
+                    type="button"
+                    onClick={() => handleSelect(t.targetValue)}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                      isSelected
+                        ? 'bg-sky-50 font-bold text-[#134b8a]'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      {showBreadcrumb && (
+                        <span className="block truncate text-[10px] font-semibold text-slate-400 uppercase">
+                          {t.breadcrumb}
+                        </span>
+                      )}
+                      <span className="block truncate">{t.label}</span>
+                    </div>
+                    {isSelected && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-[#134b8a]" />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MasterDataTab({
   report,
   masterData,
@@ -115,9 +283,6 @@ export function MasterDataTab({
   );
 
   const [reviewTargets, setReviewTargets] = useState<Record<string, string>>(
-    {}
-  );
-  const [reviewSearches, setReviewSearches] = useState<Record<string, string>>(
     {}
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -488,19 +653,11 @@ export function MasterDataTab({
           ) : (
             <div className="space-y-3">
               {reviewQueue.map((item) => {
-                const rQuery = (reviewSearches[item.id] ?? '').trim().toLowerCase();
-                const filteredReviewTargets = rQuery
-                  ? targets.filter(
-                      (t) =>
-                        t.label.toLowerCase().includes(rQuery) ||
-                        t.breadcrumb.toLowerCase().includes(rQuery)
-                    )
-                  : targets;
                 const selectedTarget =
-                  filteredReviewTargets.find(
+                  targets.find(
                     (t) => t.targetValue === reviewTargets[item.id]
                   )?.targetValue ??
-                  filteredReviewTargets[0]?.targetValue ??
+                  targets[0]?.targetValue ??
                   '';
                 return (
                   <div
@@ -542,68 +699,38 @@ export function MasterDataTab({
                       </div>
                     </div>
 
-                    <div className="mt-3 space-y-2">
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        <input
-                          type="text"
-                          value={reviewSearches[item.id] ?? ''}
-                          onChange={(e) =>
-                            setReviewSearches((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
-                          }
-                          placeholder="Cari item tujuan (misal: onkologi, THT, LIS, PACS)..."
-                          className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-800 outline-none focus:border-[#134b8a]"
-                        />
-                      </div>
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                      <SearchableTargetSelect
+                        targets={targets}
+                        value={selectedTarget}
+                        onChange={(nextVal) =>
+                          setReviewTargets((prev) => ({
+                            ...prev,
+                            [item.id]: nextVal,
+                          }))
+                        }
+                      />
 
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <select
-                          value={selectedTarget}
-                          onChange={(e) =>
-                            setReviewTargets((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
+                      <div className="flex shrink-0 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!selectedTarget}
+                          onClick={() =>
+                            void onAssignReviewToTarget(item, selectedTarget)
                           }
-                          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-[#134b8a]"
+                          className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 active:scale-95 disabled:opacity-50"
                         >
-                          {filteredReviewTargets.length === 0 ? (
-                            <option value="">Tidak ada item yang cocok</option>
-                          ) : (
-                            filteredReviewTargets.map((t) => (
-                              <option key={t.targetValue} value={t.targetValue}>
-                                {t.breadcrumb === t.label
-                                  ? t.label
-                                  : `${t.breadcrumb} › ${t.label}`}
-                              </option>
-                            ))
-                          )}
-                        </select>
-
-                        <div className="flex shrink-0 gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!selectedTarget}
-                            onClick={() =>
-                              void onAssignReviewToTarget(item, selectedTarget)
-                            }
-                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 active:scale-95 disabled:opacity-50"
-                          >
-                            <Upload className="h-3.5 w-3.5" />
-                            <span>Masukkan</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void onDiscardReviewItem(item.id)}
-                            className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-red-600 hover:bg-red-100"
-                            aria-label="Hapus foto review"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Masukkan</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDiscardReviewItem(item.id)}
+                          className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 py-2 text-red-600 hover:bg-red-100"
+                          aria-label="Hapus foto review"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                   </div>
